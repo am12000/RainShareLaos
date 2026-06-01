@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Modal,
   ActivityIndicator,
+  Animated,
 } from "react-native";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../firebaseConfig";
@@ -55,6 +56,32 @@ const getCompanyKey = (name: string): string => {
   return "";
 };
 
+const COST_PER_CHILD = 15000;
+
+// 숫자 애니메이션 훅
+function useCountUp(target: number, duration: number = 1200) {
+  const [display, setDisplay] = useState(0);
+  const prev = useRef(0);
+  useEffect(() => {
+    const start = prev.current;
+    const diff = target - start;
+    if (diff === 0) return;
+    const startTime = Date.now();
+    const timer = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const ease = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.floor(start + diff * ease));
+      if (progress >= 1) {
+        setDisplay(target);
+        prev.current = target;
+        clearInterval(timer);
+      }
+    }, 16);
+    return () => clearInterval(timer);
+  }, [target]);
+  return display;
+}
 
 // 월별 날씨 데이터
 const LAOS_WEATHER: Record<number, {
@@ -93,7 +120,6 @@ function LaosWeatherCard() {
       shadowColor: "#000", shadowOffset: { width: 0, height: 2 },
       shadowOpacity: 0.08, shadowRadius: 6, elevation: 3, overflow: "hidden" }}>
 
-      {/* 상단 현재 달 요약 */}
       <View style={{ backgroundColor: w.seasonColor + "15", padding: 20 }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
           <View>
@@ -111,7 +137,6 @@ function LaosWeatherCard() {
           </View>
         </View>
 
-        {/* 이번 달 정보 */}
         <View style={{ flexDirection: "row", gap: 12, marginTop: 14 }}>
           <View style={{ flex: 1, backgroundColor: "white", borderRadius: 12, padding: 12 }}>
             <Text style={{ fontSize: 11, color: "#94a3b8" }}>💧 월 강수량</Text>
@@ -134,7 +159,6 @@ function LaosWeatherCard() {
         </View>
       </View>
 
-      {/* 월별 강수량 바 차트 */}
       <View style={{ padding: 20 }}>
         <Text style={{ fontSize: 14, fontWeight: "bold", color: "#1a3a5c", marginBottom: 14 }}>
           📊 월별 강수량
@@ -199,16 +223,18 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // 모달
   const [modalType, setModalType] = useState<ModalType>(null);
   const [selectedCompany, setSelectedCompany] = useState<any>(null);
   const [stockData, setStockData] = useState<any>(null);
   const [stockLoading, setStockLoading] = useState(false);
 
+  // ✅ 훅은 항상 최상단에! if(loading) 보다 위에
+  const supportableChildren = Math.floor(donationTotal / COST_PER_CHILD);
+  const animatedChildren = useCountUp(supportableChildren);
+
   useEffect(() => { loadData(); }, []);
 
   const loadData = async () => {
-    // donations
     const donationSnapshot = await getDocs(collection(db, "donations"));
     let total = 0;
     const donationList: any[] = [];
@@ -220,17 +246,14 @@ export default function HomeScreen() {
     setDonationTotal(total);
     setDonations(donationList);
 
-    // students
     const studentSnapshot = await getDocs(collection(db, "students"));
     setStudentCount(studentSnapshot.size);
     setStudents(studentSnapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
 
-    // schools
     const schoolSnapshot = await getDocs(collection(db, "schools"));
     setSchoolCount(schoolSnapshot.size);
     setSchools(schoolSnapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
 
-    // rentals
     const rentalSnapshot = await getDocs(collection(db, "rentals"));
     const rentalList = rentalSnapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
     setRentals(rentalList);
@@ -245,7 +268,6 @@ export default function HomeScreen() {
     setRefreshing(false);
   };
 
-  // 주식 데이터 (Yahoo Finance)
   const fetchStockData = async (symbol: string) => {
     setStockLoading(true);
     setStockData(null);
@@ -319,67 +341,62 @@ export default function HomeScreen() {
         </Text>
       </View>
 
-      {/* 총 후원금 */}
+      {/* 지원 가능 아동수 카드 */}
       <View style={{
-        marginHorizontal: 20, marginTop: -20, backgroundColor: "white",
+        marginHorizontal: 20, marginTop: -20, backgroundColor: "#1a3a5c",
         borderRadius: 22, padding: 25, marginBottom: 16,
         shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15, shadowRadius: 8, elevation: 6,
+        shadowOpacity: 0.2, shadowRadius: 8, elevation: 6,
       }}>
-        <Text style={{ fontSize: 14, color: "#64748b" }}>💰 총 후원 금액</Text>
-        <Text style={{
-          fontSize: 38, fontWeight: "bold", marginTop: 8, color: "#16a34a",
-          textShadowColor: "rgba(22,163,74,0.25)",
-          textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8,
-        }}>
-          ₩{donationTotal.toLocaleString()}
+        <Text style={{ fontSize: 14, color: "rgba(255,255,255,0.7)" }}>
+          🧒 지원 가능한 아동 수
+        </Text>
+        <View style={{ flexDirection: "row", alignItems: "flex-end", marginTop: 8 }}>
+          <Text style={{ fontSize: 48, fontWeight: "bold", color: "white" }}>
+            {animatedChildren.toLocaleString()}
+          </Text>
+          <Text style={{ fontSize: 20, color: "rgba(255,255,255,0.8)",
+            marginBottom: 8, marginLeft: 8 }}>명</Text>
+        </View>
+        <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", marginTop: 6 }}>
+          총 후원금 ₩{donationTotal.toLocaleString()} 기준
+        </Text>
+        <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", marginTop: 2 }}>
+          1인당 우비+장화 ₩{COST_PER_CHILD.toLocaleString()} 기준
         </Text>
       </View>
 
-      {/* 통계 카드 (탭 가능) */}
+      {/* 통계 카드 */}
       <View style={{ flexDirection: "row", marginHorizontal: 20, gap: 10, marginBottom: 16 }}>
-        {/* 학생 */}
-        <TouchableOpacity
-          onPress={() => setModalType("students")}
-          activeOpacity={0.8}
+        <TouchableOpacity onPress={() => setModalType("students")} activeOpacity={0.8}
           style={{ flex: 1, backgroundColor: "white", borderRadius: 18, padding: 18,
             shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
-            shadowOpacity: 0.1, shadowRadius: 6, elevation: 4 }}
-        >
+            shadowOpacity: 0.1, shadowRadius: 6, elevation: 4 }}>
           <Text style={{ fontSize: 11, color: "#64748b" }}>지원 학생</Text>
           <Text style={{ fontSize: 28, fontWeight: "bold", marginTop: 6, color: "#2563eb" }}>{studentCount}</Text>
           <Text style={{ fontSize: 11, color: "#94a3b8" }}>명</Text>
         </TouchableOpacity>
 
-        {/* 학교 */}
-        <TouchableOpacity
-          onPress={() => setModalType("schools")}
-          activeOpacity={0.8}
+        <TouchableOpacity onPress={() => setModalType("schools")} activeOpacity={0.8}
           style={{ flex: 1, backgroundColor: "white", borderRadius: 18, padding: 18,
             shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
-            shadowOpacity: 0.1, shadowRadius: 6, elevation: 4 }}
-        >
+            shadowOpacity: 0.1, shadowRadius: 6, elevation: 4 }}>
           <Text style={{ fontSize: 11, color: "#64748b" }}>참여 학교</Text>
           <Text style={{ fontSize: 28, fontWeight: "bold", marginTop: 6, color: "#ea580c" }}>{schoolCount}</Text>
           <Text style={{ fontSize: 11, color: "#94a3b8" }}>개교</Text>
         </TouchableOpacity>
 
-        {/* 대여중 */}
-        <TouchableOpacity
-          onPress={() => setModalType("rentals")}
-          activeOpacity={0.8}
+        <TouchableOpacity onPress={() => setModalType("rentals")} activeOpacity={0.8}
           style={{ flex: 1, backgroundColor: "white", borderRadius: 18, padding: 18,
             shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
-            shadowOpacity: 0.1, shadowRadius: 6, elevation: 4 }}
-        >
+            shadowOpacity: 0.1, shadowRadius: 6, elevation: 4 }}>
           <Text style={{ fontSize: 11, color: "#64748b" }}>대여중</Text>
           <Text style={{ fontSize: 28, fontWeight: "bold", marginTop: 6, color: "#dc2626" }}>{rentedCount}</Text>
           <Text style={{ fontSize: 11, color: "#94a3b8" }}>개</Text>
         </TouchableOpacity>
       </View>
 
-
-      {/* 라오스 날씨 정보 */}
+      {/* 라오스 날씨 */}
       <View style={{ marginHorizontal: 20, marginBottom: 16 }}>
         <Text style={{ fontSize: 18, fontWeight: "bold", marginBottom: 14, color: "#1a3a5c" }}>
           🌧 라오스 비엔티안 날씨
@@ -400,15 +417,11 @@ export default function HomeScreen() {
           </View>
         )}
         {donations.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            onPress={() => openCompanyModal(item)}
-            activeOpacity={0.8}
+          <TouchableOpacity key={item.id} onPress={() => openCompanyModal(item)} activeOpacity={0.8}
             style={{ backgroundColor: "white", borderRadius: 18, padding: 20, marginBottom: 12,
               flexDirection: "row", alignItems: "center", justifyContent: "space-between",
               shadowColor: "#000", shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.08, shadowRadius: 6, elevation: 3 }}
-          >
+              shadowOpacity: 0.08, shadowRadius: 6, elevation: 3 }}>
             <View style={{ width: 42, height: 42, borderRadius: 21,
               backgroundColor: "#eef4ff", alignItems: "center", justifyContent: "center" }}>
               <Text style={{ fontSize: 20 }}>🏢</Text>
@@ -429,7 +442,7 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      {/* ── 학생 모달 ── */}
+      {/* 학생 모달 */}
       <Modal visible={modalType === "students"} animationType="slide" transparent onRequestClose={closeModal}>
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
           <View style={{ backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28,
@@ -438,9 +451,7 @@ export default function HomeScreen() {
               borderRadius: 2, alignSelf: "center", marginBottom: 16 }} />
             <View style={{ flexDirection: "row", justifyContent: "space-between",
               alignItems: "center", paddingHorizontal: 24, marginBottom: 16 }}>
-              <Text style={{ fontSize: 20, fontWeight: "bold", color: "#1a3a5c" }}>
-                👨‍🎓 지원 학생 목록
-              </Text>
+              <Text style={{ fontSize: 20, fontWeight: "bold", color: "#1a3a5c" }}>👨‍🎓 지원 학생 목록</Text>
               <TouchableOpacity onPress={closeModal}
                 style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: "#f1f5f9",
                   alignItems: "center", justifyContent: "center" }}>
@@ -464,12 +475,8 @@ export default function HomeScreen() {
                       <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1e293b" }}>
                         {s.name ?? s.studentName ?? "이름 없음"}
                       </Text>
-                      {s.school && (
-                        <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>🏫 {s.school}</Text>
-                      )}
-                      {s.grade && (
-                        <Text style={{ fontSize: 13, color: "#64748b" }}>📚 {s.grade}</Text>
-                      )}
+                      {s.school && <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>🏫 {s.school}</Text>}
+                      {s.grade && <Text style={{ fontSize: 13, color: "#64748b" }}>📚 {s.grade}</Text>}
                     </View>
                   </View>
                 </View>
@@ -479,7 +486,7 @@ export default function HomeScreen() {
         </View>
       </Modal>
 
-      {/* ── 학교 모달 ── */}
+      {/* 학교 모달 */}
       <Modal visible={modalType === "schools"} animationType="slide" transparent onRequestClose={closeModal}>
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
           <View style={{ backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28,
@@ -488,9 +495,7 @@ export default function HomeScreen() {
               borderRadius: 2, alignSelf: "center", marginBottom: 16 }} />
             <View style={{ flexDirection: "row", justifyContent: "space-between",
               alignItems: "center", paddingHorizontal: 24, marginBottom: 16 }}>
-              <Text style={{ fontSize: 20, fontWeight: "bold", color: "#1a3a5c" }}>
-                🏫 참여 학교 목록
-              </Text>
+              <Text style={{ fontSize: 20, fontWeight: "bold", color: "#1a3a5c" }}>🏫 참여 학교 목록</Text>
               <TouchableOpacity onPress={closeModal}
                 style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: "#f1f5f9",
                   alignItems: "center", justifyContent: "center" }}>
@@ -505,8 +510,7 @@ export default function HomeScreen() {
               ) : schools.map((s, i) => (
                 <View key={s.id} style={{ backgroundColor: "#fff7f0", borderRadius: 14,
                   padding: 16, marginBottom: 10 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center",
-                    justifyContent: "space-between" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                     <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
                       <View style={{ width: 36, height: 36, borderRadius: 18,
                         backgroundColor: "#ea580c20", alignItems: "center", justifyContent: "center" }}>
@@ -516,17 +520,13 @@ export default function HomeScreen() {
                         <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1e293b" }}>
                           {s.schoolName ?? s.name ?? "학교명 없음"}
                         </Text>
-                        {s.location && (
-                          <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>📍 {s.location}</Text>
-                        )}
+                        {s.location && <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>📍 {s.location}</Text>}
                       </View>
                     </View>
                     {s.supportRate != null && (
                       <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12,
                         backgroundColor: "#ea580c20" }}>
-                        <Text style={{ fontSize: 13, fontWeight: "bold", color: "#ea580c" }}>
-                          {s.supportRate}%
-                        </Text>
+                        <Text style={{ fontSize: 13, fontWeight: "bold", color: "#ea580c" }}>{s.supportRate}%</Text>
                       </View>
                     )}
                   </View>
@@ -537,7 +537,7 @@ export default function HomeScreen() {
         </View>
       </Modal>
 
-      {/* ── 대여중 모달 ── */}
+      {/* 대여중 모달 */}
       <Modal visible={modalType === "rentals"} animationType="slide" transparent onRequestClose={closeModal}>
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
           <View style={{ backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28,
@@ -546,9 +546,7 @@ export default function HomeScreen() {
               borderRadius: 2, alignSelf: "center", marginBottom: 16 }} />
             <View style={{ flexDirection: "row", justifyContent: "space-between",
               alignItems: "center", paddingHorizontal: 24, marginBottom: 16 }}>
-              <Text style={{ fontSize: 20, fontWeight: "bold", color: "#1a3a5c" }}>
-                📦 현재 대여중 목록
-              </Text>
+              <Text style={{ fontSize: 20, fontWeight: "bold", color: "#1a3a5c" }}>📦 현재 대여중 목록</Text>
               <TouchableOpacity onPress={closeModal}
                 style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: "#f1f5f9",
                   alignItems: "center", justifyContent: "center" }}>
@@ -560,27 +558,18 @@ export default function HomeScreen() {
                 <View style={{ padding: 30, alignItems: "center" }}>
                   <Text style={{ fontSize: 15, color: "#94a3b8" }}>현재 대여중인 항목이 없습니다.</Text>
                 </View>
-              ) : rentals
-                  .filter((r: any) => r.status === "rented")
-                  .map((r: any) => (
+              ) : rentals.filter((r: any) => r.status === "rented").map((r: any) => (
                 <View key={r.id} style={{ backgroundColor: "#fff5f5", borderRadius: 14,
                   padding: 16, marginBottom: 10 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center",
-                    justifyContent: "space-between" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                     <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
                       <Text style={{ fontSize: 28 }}>
                         {r.item?.includes("우비") || r.item?.includes("Raincoat") ? "☔" : "🥾"}
                       </Text>
                       <View style={{ marginLeft: 12 }}>
-                        <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1e293b" }}>
-                          {r.studentName}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
-                          {r.item}
-                        </Text>
-                        <Text style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
-                          📅 {r.createdAt}
-                        </Text>
+                        <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1e293b" }}>{r.studentName}</Text>
+                        <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>{r.item}</Text>
+                        <Text style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>📅 {r.createdAt}</Text>
                       </View>
                     </View>
                     <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12,
@@ -595,7 +584,7 @@ export default function HomeScreen() {
         </View>
       </Modal>
 
-      {/* ── 기업 상세 모달 ── */}
+      {/* 기업 상세 모달 */}
       <Modal visible={modalType === "company"} animationType="slide" transparent onRequestClose={closeModal}>
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
           <View style={{ backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28,
@@ -604,7 +593,6 @@ export default function HomeScreen() {
               borderRadius: 2, alignSelf: "center", marginBottom: 20 }} />
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={{ paddingHorizontal: 24 }}>
-                {/* 기업명 + 닫기 */}
                 <View style={{ flexDirection: "row", justifyContent: "space-between",
                   alignItems: "center", marginBottom: 20 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
@@ -617,9 +605,7 @@ export default function HomeScreen() {
                         {selectedCompany?.company}
                       </Text>
                       {companyInfo && (
-                        <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
-                          {companyInfo.industry}
-                        </Text>
+                        <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>{companyInfo.industry}</Text>
                       )}
                     </View>
                   </View>
@@ -632,15 +618,11 @@ export default function HomeScreen() {
 
                 {companyInfo && (
                   <View style={{ backgroundColor: "#f8faff", borderRadius: 16, padding: 16, marginBottom: 16 }}>
-                    <Text style={{ fontSize: 14, color: "#475569", lineHeight: 22 }}>
-                      {companyInfo.description}
-                    </Text>
+                    <Text style={{ fontSize: 14, color: "#475569", lineHeight: 22 }}>{companyInfo.description}</Text>
                   </View>
                 )}
 
-                <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1a3a5c", marginBottom: 12 }}>
-                  💙 후원 정보
-                </Text>
+                <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1a3a5c", marginBottom: 12 }}>💙 후원 정보</Text>
                 <View style={{ backgroundColor: "#f0fdf4", borderRadius: 16, padding: 16, marginBottom: 16 }}>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 10 }}>
                     <Text style={{ fontSize: 14, color: "#64748b" }}>후원 금액</Text>
@@ -658,9 +640,7 @@ export default function HomeScreen() {
 
                 {companyInfo && (
                   <>
-                    <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1a3a5c", marginBottom: 12 }}>
-                      📊 기업 정보
-                    </Text>
+                    <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1a3a5c", marginBottom: 12 }}>📊 기업 정보</Text>
                     <View style={{ backgroundColor: "#fafafa", borderRadius: 16, padding: 16, marginBottom: 16 }}>
                       {[
                         { label: "설립연도", value: companyInfo.founded },
@@ -677,9 +657,7 @@ export default function HomeScreen() {
                   </>
                 )}
 
-                <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1a3a5c", marginBottom: 12 }}>
-                  📈 실시간 주가
-                </Text>
+                <Text style={{ fontSize: 16, fontWeight: "bold", color: "#1a3a5c", marginBottom: 12 }}>📈 실시간 주가</Text>
                 {stockLoading ? (
                   <View style={{ backgroundColor: "#fafafa", borderRadius: 16,
                     padding: 30, alignItems: "center", marginBottom: 16 }}>
@@ -692,11 +670,8 @@ export default function HomeScreen() {
                       alignItems: "center", marginBottom: 14 }}>
                       <Text style={{ fontSize: 14, color: "#64748b" }}>현재가</Text>
                       <View style={{ alignItems: "flex-end" }}>
-                        <Text style={{ fontSize: 22, fontWeight: "bold", color: "#1e293b" }}>
-                          ₩{stockData.price}
-                        </Text>
-                        <Text style={{ fontSize: 13, marginTop: 2,
-                          color: isPositive ? "#16a34a" : "#dc2626" }}>
+                        <Text style={{ fontSize: 22, fontWeight: "bold", color: "#1e293b" }}>₩{stockData.price}</Text>
+                        <Text style={{ fontSize: 13, marginTop: 2, color: isPositive ? "#16a34a" : "#dc2626" }}>
                           {isPositive ? "▲" : "▼"} {stockData.change} ({stockData.changePercent})
                         </Text>
                       </View>
